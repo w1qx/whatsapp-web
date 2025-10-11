@@ -1,9 +1,13 @@
 import { AuthClient } from "../models/auth-client.model.";
+import { WebhookClientModel } from "../models/webhook-client.model";
 
 require("dotenv").config();
 
 export const getJwtAuthClients = (): AuthClient[] =>
   JSON.parse(process.env.JWT_AUTH_CLIENTS || "[]") as AuthClient[];
+
+export const getWebhookClients = (): WebhookClientModel[] =>
+  JSON.parse(process.env.WEBHOOK_CLIENTS || "[]") as WebhookClientModel[];
 
 export const getPort = (): number => parseInt(process.env.PORT || "3000");
 

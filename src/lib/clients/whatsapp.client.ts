@@ -1,7 +1,8 @@
-import { Client, RemoteAuth } from "whatsapp-web.js";
+import { Client, Message, RemoteAuth } from "whatsapp-web.js";
 import { getAwsStore } from "./awss3.client";
 import { increaseFailWPClientConnection } from "./metric-client";
 import { WhatsAppSendRequest } from "../models/requests/whatsapp-send.requests.model";
+import { WebhookClient } from "./webhook.client";
 
 const clients: { [key: string]: WhatsAppClient } = {};
 
@@ -9,6 +10,7 @@ export class WhatsAppClient {
   private client: Client;
   private connectQrCode: string = "";
   private clientId: string;
+  private webhookClient: WebhookClient;
   constructor(clientId: string) {
     this.clientId = clientId;
     this.client = new Client({
@@ -21,7 +23,7 @@ export class WhatsAppClient {
         args: ["--no-sandbox", "--disable-setuid-sandbox"],
       },
     });
-
+    this.webhookClient = new WebhookClient(clientId);
     this.start();
   }
 
@@ -36,7 +38,12 @@ export class WhatsAppClient {
       this.connectQrCode = "";
       console.log("Client is ready!");
     });
-
+    this.client.on("message", (msg: Message) => {
+      this.webhookClient.notify("message", msg);
+      console.log(
+        `Sending webhook for message ${msg} to client ${this.clientId}`
+      );
+    });
     this.client.initialize();
   }
 
