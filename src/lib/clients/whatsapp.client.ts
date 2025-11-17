@@ -1,5 +1,4 @@
-import { Client, Message, RemoteAuth } from "whatsapp-web.js";
-import { getAwsStore } from "./awss3.client";
+import { Client, Message, LocalAuth } from "whatsapp-web.js";
 import { increaseFailWPClientConnection } from "./metric-client";
 import { WhatsAppSendRequest } from "../models/requests/whatsapp-send.requests.model";
 import { WebhookClient } from "./webhook.client";
@@ -11,65 +10,87 @@ export class WhatsAppClient {
   private connectQrCode: string = "";
   private clientId: string;
   private webhookClient: WebhookClient;
+
   constructor(clientId: string) {
     this.clientId = clientId;
+    this.webhookClient = new WebhookClient(clientId);
+
     this.client = new Client({
-      authStrategy: new RemoteAuth({
-        store: getAwsStore(),
-        clientId: clientId,
-        backupSyncIntervalMs: 600000,
+      authStrategy: new LocalAuth({
+        // this identifies the session; different clientId → different session folder
+        clientId: this.clientId,
+        dataPath: "./.wwebjs_auth",
       }),
       puppeteer: {
-        args: ["--no-sandbox", "--disable-setuid-sandbox"],
+        headless: true,
+        args: [
+          "--no-sandbox",
+          "--disable-setuid-sandbox",
+          "--disable-dev-shm-usage",
+          "--disable-accelerated-2d-canvas",
+          "--no-first-run",
+          "--no-zygote",
+          "--single-process",
+          "--disable-gpu",
+        ],
       },
     });
-    this.webhookClient = new WebhookClient(clientId);
-    this.start();
-  }
 
-  /**
-   * Starts the clients connection
-   */
-  start(): void {
     this.client.on("qr", (qr) => {
       this.connectQrCode = qr;
+      console.log(`QR code received for client ${this.clientId}`);
+      try {
+        this.webhookClient.notify("qr", qr);
+      } catch {
+        // ignore webhook errors
+      }
     });
+
     this.client.on("ready", () => {
       this.connectQrCode = "";
-      console.log("Client is ready!");
+      console.log(`WhatsApp client ${this.clientId} is ready`);
     });
+
     this.client.on("message", (msg: Message) => {
-      this.webhookClient.notify("message", msg);
+      try {
+        this.webhookClient.notify("message", msg);
+      } catch {
+        // ignore webhook errors
+      }
       console.log(
-        `Sending webhook for message ${msg} to client ${this.clientId}`
+        `Received message from ${msg.from} for client ${this.clientId}`
       );
     });
+
+    this.client.on("disconnected", (reason) => {
+      console.log(`WhatsApp client ${this.clientId} disconnected: ${reason}`);
+      this.connectQrCode = "";
+    });
+
     this.client.initialize();
   }
 
-  /** send a message to a phone number
-   * @param phone number to send the message to including country code
-   * @param message message to send
-   * @returns
-   */
+  /** send a message to a phone number including country code */
   async sendMessage(request: WhatsAppSendRequest): Promise<string> {
     await this.isConnectedAsync();
 
     const wpPhoneNumber = await this.client.getNumberId(request.phone);
+    if (!wpPhoneNumber) {
+      throw new Error(`Invalid phone number: ${request.phone}`);
+    }
 
-    var response = await this.client.sendMessage(
-      `${wpPhoneNumber?.user}@${wpPhoneNumber?.server}`,
-      request.message,
-      {
-        linkPreview: request.linkPreview,
-      }
+    const response = await this.client.sendMessage(
+      `${wpPhoneNumber.user}@${wpPhoneNumber.server}`,
+      request.message
     );
-    return response.id.id;
+
+    // whatsapp-web.js message.id might have different shapes; try both
+    // @ts-ignore
+    return (response.id && (response.id.id || response.id._serialized)) || "";
   }
 
   /**
    * gets qr code to connect phone number
-   * @returns
    */
   async getConnectQrCodeAsync(): Promise<string> {
     for (let index = 0; index < 10; index++) {
@@ -78,16 +99,16 @@ export class WhatsAppClient {
         break;
       }
     }
-
     return this.connectQrCode;
   }
+
   /**
    * checks if the client is connected
-   * @returns
    */
   async isConnectedAsync(): Promise<void> {
     for (let index = 0; index < 10; index++) {
       await delay(2000);
+      // when client is ready, info is populated
       if (this.client.info) {
         return;
       }
@@ -103,6 +124,7 @@ export const getWhatsAppClient = (clientId: string) => {
   }
   return clients[clientId];
 };
+
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }

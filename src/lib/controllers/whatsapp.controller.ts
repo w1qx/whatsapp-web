@@ -9,23 +9,32 @@ export const getWhatsAppConnectQrCodeAsync = async (
   res: Response,
   next: any
 ) => {
-  var clientId = req.query.cid as string;
+  try {
+    const clientId = getClientId(req);
+    const client = getWhatsAppClient(clientId);
 
-  var clientId = getClientId(req);
+    const code = await client.getConnectQrCodeAsync();
 
-  var client = getWhatsAppClient(clientId);
+    // If we don't have a QR yet, don't throw, just tell the client to retry
+    if (!code) {
+      return res.status(200).json({
+        status: "pending",
+        code: "",
+        qrCode: null,
+        message: "QR not ready yet, please try again in a few seconds.",
+      });
+    }
 
-  var code = await client.getConnectQrCodeAsync();
+    const qrBase64 = await QRCode.toDataURL(code);
 
-  if (code === "") {
-    throw new Error("Client is already connected!");
+    return res.status(200).json({
+      status: "ok",
+      code,
+      qrCode: qrBase64,
+    });
+  } catch (err) {
+    return next(err);
   }
-
-  var qrBase64 = await QRCode.toDataURL(code);
-
-  return res
-    .status(200)
-    .json({ code: await client.getConnectQrCodeAsync(), qrCode: qrBase64 });
 };
 
 export const sendWhatsAppMessageAsync = async (
@@ -33,17 +42,21 @@ export const sendWhatsAppMessageAsync = async (
   res: Response,
   next: any
 ) => {
-  var clientId = getClientId(req);
+  try {
+    const clientId = getClientId(req);
+    const wpRequest = req.body as WhatsAppSendRequest;
+    const client = getWhatsAppClient(clientId);
 
-  var wpRequest = req.body as WhatsAppSendRequest;
+    const messageId = await client.sendMessage(wpRequest);
 
-  var client = getWhatsAppClient(clientId);
-
-  var response = await client.sendMessage(wpRequest);
-
-  return res.status(200).json({ messageId: response });
+    return res.status(200).json({ messageId });
+  } catch (err) {
+    return next(err);
+  }
 };
 
 const getClientId = (req: CustomRequest): string => {
-  return `${(req.query.cid as string as string) ?? "default"}_${req.ClientId}`;
+  const cidFromQuery = (req.query.cid as string) || "default";
+  return `${cidFromQuery}_${req.ClientId}`;
 };
+
