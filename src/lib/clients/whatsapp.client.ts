@@ -17,9 +17,8 @@ export class WhatsAppClient {
 
     this.client = new Client({
       authStrategy: new LocalAuth({
-        // this identifies the session; different clientId → different session folder
-        clientId: this.clientId,
-        dataPath: "./.wwebjs_auth",
+        clientId: this.clientId,                       //  e.g. 'default_client_id1'
+        dataPath: "/var/www/html/whatsapp-web/.wwebjs_auth", //  same path as main.js
       }),
       puppeteer: {
         headless: true,
@@ -41,9 +40,7 @@ export class WhatsAppClient {
       console.log(`QR code received for client ${this.clientId}`);
       try {
         this.webhookClient.notify("qr", qr);
-      } catch {
-        // ignore webhook errors
-      }
+      } catch {}
     });
 
     this.client.on("ready", () => {
@@ -52,14 +49,13 @@ export class WhatsAppClient {
     });
 
     this.client.on("message", (msg: Message) => {
+      console.log(
+        `Received message from ${msg.from} for client ${this.clientId}:`,
+        msg.body
+      );
       try {
         this.webhookClient.notify("message", msg);
-      } catch {
-        // ignore webhook errors
-      }
-      console.log(
-        `Received message from ${msg.from} for client ${this.clientId}`
-      );
+      } catch {}
     });
 
     this.client.on("disconnected", (reason) => {
@@ -70,7 +66,6 @@ export class WhatsAppClient {
     this.client.initialize();
   }
 
-  /** send a message to a phone number including country code */
   async sendMessage(request: WhatsAppSendRequest): Promise<string> {
     await this.isConnectedAsync();
 
@@ -84,14 +79,10 @@ export class WhatsAppClient {
       request.message
     );
 
-    // whatsapp-web.js message.id might have different shapes; try both
     // @ts-ignore
     return (response.id && (response.id.id || response.id._serialized)) || "";
   }
 
-  /**
-   * gets qr code to connect phone number
-   */
   async getConnectQrCodeAsync(): Promise<string> {
     for (let index = 0; index < 10; index++) {
       await delay(1000);
@@ -102,13 +93,9 @@ export class WhatsAppClient {
     return this.connectQrCode;
   }
 
-  /**
-   * checks if the client is connected
-   */
   async isConnectedAsync(): Promise<void> {
     for (let index = 0; index < 10; index++) {
       await delay(2000);
-      // when client is ready, info is populated
       if (this.client.info) {
         return;
       }

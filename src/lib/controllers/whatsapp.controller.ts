@@ -56,7 +56,7 @@ export const sendWhatsAppMessageAsync = async (
 };
 
 const getClientId = (req: CustomRequest): string => {
-  const cidFromQuery = (req.query.cid as string) || "default";
-  return `${cidFromQuery}_${req.ClientId}`;
+  // If cid is provided in query, use it; otherwise use the default one
+  return (req.query.cid as string) || "default_client_id1";
 };
 
