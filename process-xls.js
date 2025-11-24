@@ -9,39 +9,15 @@ const CLIENT_ID = process.env.CLIENT_ID;
 const CLIENT_SECRET = process.env.CLIENT_SECRET;
 const CLIENT_CID = process.env.CLIENT_CID;          // same cid you used before
 
-const EXCEL_FILE = path.join(__dirname, 'customers.xls');  // <-- your frontend must save the XLSX as this
-const STATE_FILE = path.join(__dirname, 'state.json');
+// Excel file is in same folder as this script
+const EXCEL_FILE = path.join(__dirname, 'customers.xls');
 
-// Dialing rules (adjust country code as needed)
-const COUNTRY_CODE = '966'; // KSA example. Change if needed.
+// Dialing rules (change country code if needed)
+const COUNTRY_CODE = '966'; // KSA example
 
 // Arabic status strings
 const STATUS_MAINTENANCE = 'صيانات';
 const STATUS_INTERESTED = 'مهتم';
-
-// ====== STATE HANDLING ======
-
-function loadState() {
-  if (!fs.existsSync(STATE_FILE)) {
-    return {
-      maintenanceSentFor: {}, // key: phone|dateStr -> sentAt
-      offersSentFor: {},      // key: phone -> lastSentAt
-    };
-  }
-  try {
-    return JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
-  } catch (e) {
-    console.error('Failed to parse state.json, starting fresh:', e.message);
-    return {
-      maintenanceSentFor: {},
-      offersSentFor: {},
-    };
-  }
-}
-
-function saveState(state) {
-  fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), 'utf8');
-}
 
 // ====== HELPERS ======
 
@@ -50,7 +26,7 @@ function normalizePhone(raw) {
   let p = String(raw).replace(/[^\d]/g, ''); // keep digits only
   // If it already starts with country code, keep it
   if (p.startsWith(COUNTRY_CODE)) return p;
-  // If it starts with 0 and length > 9, strip leading 0
+  // If it starts with 0, strip the leading 0
   if (p.startsWith('0')) p = p.substring(1);
   return COUNTRY_CODE + p;
 }
@@ -77,25 +53,6 @@ function parseExcelDate(value) {
   return null;
 }
 
-function addMonths(date, months) {
-  const d = new Date(date.getTime());
-  d.setUTCMonth(d.getUTCMonth() + months);
-  return d;
-}
-
-function diffHours(a, b) {
-  const ms = a.getTime() - b.getTime();
-  return ms / (1000 * 60 * 60);
-}
-
-function formatDateKey(date) {
-  // YYYY-MM-DD for use in state key
-  const y = date.getUTCFullYear();
-  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
-  const d = String(date.getUTCDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
 // ====== WHATSAPP API ======
 
 async function getToken() {
@@ -116,7 +73,7 @@ async function sendWhatsApp(phone, message, token) {
   return res.data.messageId;
 }
 
-// ====== MAIN LOGIC ======
+// ====== EXCEL LOADING ======
 
 function loadExcelRows() {
   if (!fs.existsSync(EXCEL_FILE)) {
@@ -137,10 +94,11 @@ function loadExcelRows() {
   }));
 }
 
+// ====== MAIN LOGIC (SEND IMMEDIATELY) ======
+
 async function main() {
   try {
     const now = new Date();
-    const state = loadState();
     const rows = loadExcelRows();
 
     if (!rows.length) {
@@ -151,7 +109,7 @@ async function main() {
     console.log(`Loaded ${rows.length} rows from Excel.`);
 
     const token = await getToken();
-    let changed = false;
+    let sentCount = 0;
 
     for (const row of rows) {
       const status = row.status ? String(row.status).trim() : '';
@@ -163,79 +121,52 @@ async function main() {
         continue;
       }
 
+      // Parse التاريخ only for message text (optional)
       const startDate = parseExcelDate(row.dateRaw);
-      if (!startDate) {
-        console.log('Skipping row with invalid التاريخ for phone', phone, 'value:', row.dateRaw);
-        continue;
-      }
+      const dateStr = startDate
+        ? startDate.toISOString().slice(0, 10)
+        : (row.dateRaw ? String(row.dateRaw) : 'بدون تاريخ');
 
-      // حالة: صيانات  →  send reminder after 6 months from التاريخ (once per date)
+      // حالة: صيانات  → send maintenance reminder immediately
       if (status === STATUS_MAINTENANCE) {
-        const dueDate = addMonths(startDate, 6);
-        if (now >= dueDate) {
-          const dateKey = formatDateKey(startDate);
-          const stateKey = `${phone}|${dateKey}`;
-          if (!state.maintenanceSentFor[stateKey]) {
-            const msg = `مرحبا ${name} 👋\n\nهذه تذكير بخدمة الصيانة بعد ٦ أشهر من تاريخ ${dateKey}.\nللحجز أو الاستفسار يرجى الرد على هذه الرسالة.`;
-            try {
-              const msgId = await sendWhatsApp(phone, msg, token);
-              console.log(`Maintenance reminder sent to ${phone}, messageId=${msgId}`);
-              state.maintenanceSentFor[stateKey] = new Date().toISOString();
-              changed = true;
-            } catch (err) {
-              console.error(`Failed to send maintenance to ${phone}:`, err.response?.data || err.message);
-            }
-          } else {
-            // already sent for this date
-          }
-        } else {
-          // not due yet
+        const msg =
+          `مرحبا ${name} 👋\n\n` +
+          `هذه رسالة تجريبية للصيانة (بدون انتظار ٦ أشهر).\n` +
+          `تاريخ بداية العقد/الخدمة: ${dateStr}.\n` +
+          `للحجز أو الاستفسار يرجى الرد على هذه الرسالة.`;
+
+        try {
+          const msgId = await sendWhatsApp(phone, msg, token);
+          console.log(`Maintenance TEST sent to ${phone}, messageId=${msgId}`);
+          sentCount++;
+        } catch (err) {
+          console.error(`Failed to send maintenance to ${phone}:`, err.response?.data || err.message);
         }
       }
 
-      // حالة: مهتم  → send special offer, at most once each 24 hours
+      // حالة: مهتم  → send special offer immediately
       else if (status === STATUS_INTERESTED) {
-        const lastSentIso = state.offersSentFor[phone];
-        let shouldSend = false;
-        if (!lastSentIso) {
-          shouldSend = true;
-        } else {
-          const lastSent = new Date(lastSentIso);
-          const hours = diffHours(now, lastSent);
-          if (hours >= 24) {
-            shouldSend = true;
-          }
-        }
+        const msg =
+          `مرحبا ${name} 👋\n` +
+          `هذه رسالة تجريبية لعرض خاص (بدون انتظار ٢٤ ساعة).\n` +
+          `لدينا عرض خاص لك! 🎁\n` +
+          `للإستفادة من العرض يرجى الرد على هذه الرسالة أو الاتصال بنا.`;
 
-        if (shouldSend) {
-          const msg =
-            `مرحبا ${name} 👋\n` +
-            `لدينا عرض خاص لك صالح لمدة ٢٤ ساعة فقط! 🎁\n` +
-            `للإستفادة من العرض يرجى الرد على هذه الرسالة أو الاتصال بنا.`;
-          try {
-            const msgId = await sendWhatsApp(phone, msg, token);
-            console.log(`Offer sent to ${phone}, messageId=${msgId}`);
-            state.offersSentFor[phone] = now.toISOString();
-            changed = true;
-          } catch (err) {
-            console.error(`Failed to send offer to ${phone}:`, err.response?.data || err.message);
-          }
-        } else {
-          // offer already sent < 24h ago, skip
+        try {
+          const msgId = await sendWhatsApp(phone, msg, token);
+          console.log(`Offer TEST sent to ${phone}, messageId=${msgId}`);
+          sentCount++;
+        } catch (err) {
+          console.error(`Failed to send offer to ${phone}:`, err.response?.data || err.message);
         }
       }
 
-      // other statuses → do nothing for now
+      // other statuses → do nothing
     }
 
-    if (changed) {
-      saveState(state);
-      console.log('State updated and saved to state.json');
-    } else {
-      console.log('No messages sent, state unchanged.');
-    }
+    console.log(`Done. Total messages sent: ${sentCount}`);
   } catch (err) {
-    console.error('Error in process-xls:', err);
+    console.error('Error in process-xls (TEST version):', err);
   }
 }
 
