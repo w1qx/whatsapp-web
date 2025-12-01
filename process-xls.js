@@ -53,6 +53,11 @@ function parseExcelDate(value) {
   return null;
 }
 
+// small sleep helper for delays
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
 // ====== WHATSAPP API ======
 
 async function getToken() {
@@ -94,7 +99,7 @@ function loadExcelRows() {
   }));
 }
 
-// ====== MAIN LOGIC (SEND IMMEDIATELY) ======
+// ====== MAIN LOGIC (SEND AFTER 5-MIN DELAY) ======
 
 async function main() {
   try {
@@ -109,6 +114,9 @@ async function main() {
     console.log(`Loaded ${rows.length} rows from Excel.`);
 
     const token = await getToken();
+    console.log('Got token, waiting 5 minutes before sending...');
+    await sleep(5 * 60 * 1000); // 5 minutes
+
     let sentCount = 0;
 
     for (const row of rows) {
@@ -127,11 +135,11 @@ async function main() {
         ? startDate.toISOString().slice(0, 10)
         : (row.dateRaw ? String(row.dateRaw) : 'بدون تاريخ');
 
-      // حالة: صيانات  → send maintenance reminder immediately
+      // حالة: صيانات  → send maintenance reminder
       if (status === STATUS_MAINTENANCE) {
         const msg =
           `مرحبا ${name} 👋\n\n` +
-          `هذه رسالة تجريبية للصيانة (بدون انتظار ٦ أشهر).\n` +
+          `هذه رسالة تجريبية للصيانة (بدون انتظار ٦ أشهر، ولكن بعد ٥ دقائق من التحميل).\n` +
           `تاريخ بداية العقد/الخدمة: ${dateStr}.\n` +
           `للحجز أو الاستفسار يرجى الرد على هذه الرسالة.`;
 
@@ -144,11 +152,11 @@ async function main() {
         }
       }
 
-      // حالة: مهتم  → send special offer immediately
+      // حالة: مهتم  → send special offer
       else if (status === STATUS_INTERESTED) {
         const msg =
           `مرحبا ${name} 👋\n` +
-          `هذه رسالة تجريبية لعرض خاص (بدون انتظار ٢٤ ساعة).\n` +
+          `هذه رسالة تجريبية لعرض خاص (بعد ٥ دقائق من التحميل، بدون انتظار ٢٤ ساعة).\n` +
           `لدينا عرض خاص لك! 🎁\n` +
           `للإستفادة من العرض يرجى الرد على هذه الرسالة أو الاتصال بنا.`;
 
