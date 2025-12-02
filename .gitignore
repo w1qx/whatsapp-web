@@ -134,6 +134,8 @@ dist
 .yarn/install-state.gz
 .pnp.*
 customers.xls
+.wwebjs_auth 
+*.wwebjs_auth 
 
 *.xls
 *.xlsx
