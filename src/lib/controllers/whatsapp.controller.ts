@@ -3,6 +3,7 @@ import { getWhatsAppClient } from "../clients/whatsapp.client";
 import { CustomRequest } from "../models/custom-request.model";
 import QRCode from "qrcode";
 import { WhatsAppSendRequest } from "../models/requests/whatsapp-send.requests.model";
+import { WhatsAppMediaSendRequest } from "../models/requests/whatsapp-media-send.requests.model";
 
 export const getWhatsAppConnectQrCodeAsync = async (
   req: CustomRequest,
@@ -48,6 +49,24 @@ export const sendWhatsAppMessageAsync = async (
     const client = getWhatsAppClient(clientId);
 
     const messageId = await client.sendMessage(wpRequest);
+
+    return res.status(200).json({ messageId });
+  } catch (err) {
+    return next(err);
+  }
+};
+
+export const sendWhatsAppMediaMessageAsync = async (
+  req: CustomRequest,
+  res: Response,
+  next: any
+) => {
+  try {
+    const clientId = getClientId(req);
+    const wpRequest = req.body as WhatsAppMediaSendRequest;
+    const client = getWhatsAppClient(clientId);
+
+    const messageId = await client.sendMessageWithMedia(wpRequest);
 
     return res.status(200).json({ messageId });
   } catch (err) {

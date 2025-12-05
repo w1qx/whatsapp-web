@@ -3,6 +3,7 @@ import { Request, Response } from "express";
 import {
   getWhatsAppConnectQrCodeAsync,
   sendWhatsAppMessageAsync,
+  sendWhatsAppMediaMessageAsync,
 } from "./controllers/whatsapp.controller";
 import {
   asyncHandler,
@@ -23,7 +24,8 @@ const app = express();
 
 initializePromClient(app);
 
-app.use(express.json());
+app.use(express.json({ limit: "50mb" }));
+app.use(express.urlencoded({ limit: "50mb", extended: true }));
 
 const PORT = getRunningPort();
 
@@ -52,6 +54,7 @@ app.use(authenticationHandlerMiddleware);
 
 app.get("/wp/qr", asyncHandler(getWhatsAppConnectQrCodeAsync));
 app.post("/wp/send", asyncHandler(sendWhatsAppMessageAsync));
+app.post("/wp/send-media", asyncHandler(sendWhatsAppMediaMessageAsync));
 
 app.use(errorHandlerMiddleware);
 

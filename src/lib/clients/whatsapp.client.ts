@@ -1,6 +1,7 @@
-import { Client, Message, LocalAuth } from "whatsapp-web.js";
+import { Client, Message, LocalAuth, MessageMedia } from "whatsapp-web.js";
 import { increaseFailWPClientConnection } from "./metric-client";
 import { WhatsAppSendRequest } from "../models/requests/whatsapp-send.requests.model";
+import { WhatsAppMediaSendRequest } from "../models/requests/whatsapp-media-send.requests.model";
 import { WebhookClient } from "./webhook.client";
 
 const clients: { [key: string]: WhatsAppClient } = {};
@@ -40,7 +41,7 @@ export class WhatsAppClient {
       console.log(`QR code received for client ${this.clientId}`);
       try {
         this.webhookClient.notify("qr", qr);
-      } catch {}
+      } catch { }
     });
 
     this.client.on("ready", () => {
@@ -55,7 +56,7 @@ export class WhatsAppClient {
       );
       try {
         this.webhookClient.notify("message", msg);
-      } catch {}
+      } catch { }
     });
 
     this.client.on("disconnected", (reason) => {
@@ -77,6 +78,31 @@ export class WhatsAppClient {
     const response = await this.client.sendMessage(
       `${wpPhoneNumber.user}@${wpPhoneNumber.server}`,
       request.message
+    );
+
+    // @ts-ignore
+    return (response.id && (response.id.id || response.id._serialized)) || "";
+  }
+
+  async sendMessageWithMedia(request: WhatsAppMediaSendRequest): Promise<string> {
+    await this.isConnectedAsync();
+
+    const wpPhoneNumber = await this.client.getNumberId(request.phone);
+    if (!wpPhoneNumber) {
+      throw new Error(`Invalid phone number: ${request.phone}`);
+    }
+
+    const media = new MessageMedia(
+      request.mimetype,
+      request.data,
+      request.filename,
+      request.filesize
+    );
+
+    const response = await this.client.sendMessage(
+      `${wpPhoneNumber.user}@${wpPhoneNumber.server}`,
+      media,
+      { caption: request.message }
     );
 
     // @ts-ignore
