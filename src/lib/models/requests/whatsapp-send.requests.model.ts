@@ -1,4 +1,4 @@
-export interface WhatsAppSendRequest extends ReadableStream<Uint8Array> {
+export interface WhatsAppSendRequest {
   // The phone number of the recipient
   phone: string;
 

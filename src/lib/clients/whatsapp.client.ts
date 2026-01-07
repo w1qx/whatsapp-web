@@ -68,20 +68,42 @@ export class WhatsAppClient {
   }
 
   async sendMessage(request: WhatsAppSendRequest): Promise<string> {
-    await this.isConnectedAsync();
+  await this.isConnectedAsync();
 
-    const wpPhoneNumber = await this.client.getNumberId(request.phone);
-    if (!wpPhoneNumber) {
-      throw new Error(`Invalid phone number: ${request.phone}`);
+  // 1) Normalize phone to digits only
+  let phone = String(request.phone).replace(/[^\d]/g, "");
+
+  // 2) Ensure it has the country code (KSA example: 966)
+  const COUNTRY_CODE = "966";
+  if (!phone.startsWith(COUNTRY_CODE)) {
+    if (phone.startsWith("0")) {
+      phone = phone.substring(1);
     }
+    phone = COUNTRY_CODE + phone;
+  }
 
-    const response = await this.client.sendMessage(
-      `${wpPhoneNumber.user}@${wpPhoneNumber.server}`,
-      request.message
-    );
+  // 3) Build WhatsApp JID directly (no getNumberId)
+  const chatId = `${phone}@c.us`;
 
-    // @ts-ignore
-    return (response.id && (response.id.id || response.id._serialized)) || "";
+  try {
+    const response = await this.client.sendMessage(chatId, request.message);
+
+    // whatsapp-web.js: response.id is a MessageId object
+    // we only care about the _serialized string
+    const msgId =
+      (response as any).id?._serialized ??
+      (response as any).id?.id ??
+      String((response as any).id ?? "");
+
+    return msgId;
+  } catch (e) {
+    const err: any = e;
+    const reason = err && err.message ? err.message : "unknown error";
+    console.error(`Failed to send message to ${chatId}:`, reason);
+    throw new Error(
+      `Failed to send WhatsApp message to ${request.phone}: ${reason}`
+      );
+    }
   }
 
   async sendMessageWithMedia(request: WhatsAppMediaSendRequest): Promise<string> {

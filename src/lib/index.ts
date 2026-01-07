@@ -4,6 +4,7 @@ import {
   getWhatsAppConnectQrCodeAsync,
   sendWhatsAppMessageAsync,
   sendWhatsAppMediaMessageAsync,
+  sendWhatsAppMediaFileAsync,
 } from "./controllers/whatsapp.controller";
 import {
   asyncHandler,
@@ -15,6 +16,7 @@ import {
   getPort as getRunningPort,
 } from "./providers/env-variable.provider";
 import { initializePromClient } from "./clients/metric-client";
+import { upload } from "./middlewares/upload.middleware";
 
 const express = require("express");
 const cors = require("cors");
@@ -55,6 +57,7 @@ app.use(authenticationHandlerMiddleware);
 app.get("/wp/qr", asyncHandler(getWhatsAppConnectQrCodeAsync));
 app.post("/wp/send", asyncHandler(sendWhatsAppMessageAsync));
 app.post("/wp/send-media", asyncHandler(sendWhatsAppMediaMessageAsync));
+app.post("/wp/send-file", upload.single("file"), asyncHandler(sendWhatsAppMediaFileAsync));
 
 app.use(errorHandlerMiddleware);
 
